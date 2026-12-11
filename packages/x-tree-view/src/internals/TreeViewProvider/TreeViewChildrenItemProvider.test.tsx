@@ -3,7 +3,7 @@ import { act, createRenderer, fireEvent, screen } from '@mui/internal-test-utils
 import { SimpleTreeView } from '@mui/x-tree-view/SimpleTreeView';
 import type { SimpleTreeViewApiRef } from '@mui/x-tree-view/SimpleTreeView';
 import { TreeItem } from '@mui/x-tree-view/TreeItem';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 // In StrictMode, the double-invoked layout effects always call `unregisterChild` on a
 // mount, which hides a missing refresh in `registerChild`. Run both states.
@@ -123,5 +123,44 @@ describe.each([true, false])('<TreeViewChildrenItemProvider /> (strict: %s)', (s
       fireEvent.keyDown(screen.getByTestId('before'), { key: 'ArrowDown' });
       expect(document.activeElement).to.equal(screen.getByTestId('child'));
     });
+  });
+
+  it('should not query the DOM for items that have no children', () => {
+    const apiRef: SimpleTreeViewApiRef = { current: undefined };
+    const setShowChildrenRef: { current: (show: boolean) => void } = { current: () => {} };
+    const childIds = Array.from({ length: 50 }, (_, index) => `child-${index}`);
+
+    function App() {
+      const [showChildren, setShowChildren] = React.useState(false);
+      React.useEffect(() => {
+        setShowChildrenRef.current = setShowChildren;
+      }, []);
+      return (
+        <SimpleTreeView apiRef={apiRef} defaultExpandedItems={['parent']}>
+          <TreeItem itemId="parent" label="parent">
+            {showChildren &&
+              childIds.map((itemId) => <TreeItem key={itemId} itemId={itemId} label={itemId} />)}
+          </TreeItem>
+        </SimpleTreeView>
+      );
+    }
+
+    render(<App />);
+    const querySelector = vi.spyOn(Element.prototype, 'querySelector');
+    const querySelectorAll = vi.spyOn(Element.prototype, 'querySelectorAll');
+    try {
+      act(() => {
+        setShowChildrenRef.current(true);
+      });
+
+      expect(apiRef.current!.getItemOrderedChildrenIds!('parent')).to.deep.equal(childIds);
+      // Each query searches the whole tree, so one per item would make mounting quadratic.
+      expect(querySelector.mock.calls.length + querySelectorAll.mock.calls.length).to.be.below(
+        childIds.length,
+      );
+    } finally {
+      querySelector.mockRestore();
+      querySelectorAll.mockRestore();
+    }
   });
 });

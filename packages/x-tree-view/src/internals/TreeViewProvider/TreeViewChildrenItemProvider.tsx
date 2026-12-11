@@ -24,12 +24,21 @@ export function TreeViewChildrenItemProvider(props: TreeViewChildrenItemProvider
   const [, refreshChildrenIds] = React.useReducer((version: number) => version + 1, 0);
 
   React.useEffect(() => {
+    // `unregisterChild` rerenders this provider, so this is where the removal of unmounted items is flushed.
+    store.jsxItems.flushRemovedJSXItems();
+
     if (!rootRef.current) {
       return;
     }
 
     const previousChildrenIds =
       itemsSelectors.itemOrderedChildrenIds(store.state, itemId ?? null) ?? [];
+    // Only registered children can be in the order, so an item that has none, and had none, has
+    // nothing to update. Returning here spares each leaf item two queries of the whole tree.
+    if (childrenIdAttrToIdRef.current.size === 0 && previousChildrenIds.length === 0) {
+      return;
+    }
+
     const escapedIdAttr = escapeOperandAttributeSelector(idAttribute ?? rootRef.current.id);
 
     // If collapsed, skip childrenIds update prevents clearing the parent's indeterminate state after opening a sibling.

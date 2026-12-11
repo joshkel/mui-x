@@ -14,6 +14,11 @@ export class TreeViewJSXItemsPlugin {
    */
   private itemOwners = new Map<string, symbol>();
 
+  /**
+   * Items whose Tree Item has unmounted and that `flushRemovedJSXItems` has not removed from the state yet.
+   */
+  private removedItemIds = new Set<TreeViewItemId>();
+
   public constructor(store: SimpleTreeViewStore<any>) {
     this.store = store;
     store.itemPluginManager.register(useJSXItemsItemPlugin, jsxItemsitemWrapper);
@@ -69,17 +74,35 @@ Two items were provided with the same id in the \`items\` prop: "${item.id}"`,
 
     return () => {
       this.itemOwners.delete(item.id);
-
-      const newItemMetaLookup = { ...this.store.state.itemMetaLookup };
-      const newItemModelLookup = { ...this.store.state.itemModelLookup };
-      delete newItemMetaLookup[item.id];
-      delete newItemModelLookup[item.id];
-
-      this.store.update({
-        itemMetaLookup: newItemMetaLookup,
-        itemModelLookup: newItemModelLookup,
-      });
+      this.removedItemIds.add(item.id);
     };
+  };
+
+  /**
+   * Remove the items whose Tree Item has unmounted since the last call from the state.
+   * Unmounting Tree Items only queue their removal, so that unmounting many of them at once
+   * updates the state once instead of notifying every subscriber once per item.
+   */
+  public flushRemovedJSXItems = () => {
+    // An item may have mounted again since it unmounted (for example, if its key changed).
+    const itemIds = Array.from(this.removedItemIds).filter(
+      (itemId) => !this.itemOwners.has(itemId),
+    );
+    this.removedItemIds.clear();
+    if (itemIds.length === 0) {
+      return;
+    }
+
+    const newItemMetaLookup = { ...this.store.state.itemMetaLookup };
+    const newItemModelLookup = { ...this.store.state.itemModelLookup };
+    for (const itemId of itemIds) {
+      delete newItemMetaLookup[itemId];
+      delete newItemModelLookup[itemId];
+    }
+    this.store.update({
+      itemMetaLookup: newItemMetaLookup,
+      itemModelLookup: newItemModelLookup,
+    });
   };
 
   /**
@@ -97,9 +120,8 @@ Two items were provided with the same id in the \`items\` prop: "${item.id}"`,
 
     return () => {
       this.store.keyboardNavigation.updateLabelMap((labelMap) => {
-        const newMap = { ...labelMap };
-        delete newMap[itemId];
-        return newMap;
+        delete labelMap[itemId];
+        return labelMap;
       });
     };
   };
